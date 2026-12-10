@@ -54,6 +54,7 @@ help[1]: Run `tasks view 42 --full` to see complete body
 - Show the total size so the agent knows how much it's missing
 - Suggest the escape hatch (`--full`) only when content is actually truncated
 - Choose a truncation limit that covers most use cases (500-1500 chars)
+- **Refuse at the entrance when the size is computable** — if the cost of what was asked for can be measured before it is fetched or rendered (bytes, rows, tokens), refuse with that number and an alternative: a tighter filter, a field subset, a page, or `--full` with its cost stated. Truncation is the fallback for content whose size cannot be known up front, not the default treatment of large content.
 
 ## 4. Pre-computed aggregates
 
@@ -136,6 +137,20 @@ help: valid flags for `list`: --state, --assignee, --limit (--help always allowe
 - **Per-subcommand flag sets.** For grouped nouns where one command dispatches to subcommands (a `list` vs a `create` under the same noun), validate against the _subcommand's_ flags — they differ, and only the subcommand layer knows which is in play.
 - **Make the error self-correcting in one turn.** The agent's deterministic next move after an unknown-flag error is to run `<command> --help` (e.g. `tasks list --help`) — so fold that lookup into the error: list the valid flags inline, or print the command's concise `--help` block directly beneath it. Per §4 the expensive cost is the follow-up call, and per §10 per-command help is already concise, so inlining it collapses the two-turn correction into one.
 
+### Verify a declaration before you use it
+
+An external declaration — a manifest, a lock file, an index row, a cached bundle — states what it describes: a size, a digest, a version, a schema. Verify those statements when the declaration is used, and refuse by name when one does not hold. A declaration trusted only because it parses is the same failure as an ignored flag: the caller believes it has something it does not.
+
+```
+$ tools cache open index.json
+error: index.json declares 4 entries, sha256 9f2c…, and the file holds 3 entries, sha256 1b7e…
+help: the index was written by another version; rebuild it with `tools cache build`
+```
+
+- **Compare size and digest, not just presence** — a cache that answers "present" by name alone serves a stale or foreign artifact as if it were the declared one; keep the version beside the name and compare it.
+- **Refuse, do not fall back** — on a mismatch the tool must not degrade to "whatever is there": that turns a broken declaration into plausible output, which is worse than an error.
+- **State both sides of the mismatch** — what was declared and what was found, so the caller can tell corruption from a version change in one read.
+
 ### Output channels
 
 - **stdout**: all structured output the agent consumes — data, errors, suggestions
@@ -180,7 +195,7 @@ help[2]:
 
 - **Claude Code**: use native hooks in `~/.claude/settings.json` or project `.claude/settings.json`. Prefer `SessionStart` to inject compact context via stdout
 - **Codex**: use native hooks in `~/.codex/hooks.json` or `<repo>/.codex/hooks.json`, and ensure `[features].hooks = true` in `config.toml`. Prefer `SessionStart` for ambient context via stdout
-- **OpenCode**: use a managed plugin in `~/.config/opencode/plugins/`. Prefer ambient system-context injection for the home view rather than adding a custom tool
+- **OpenCode**: use a managed plugin in `~/.config/opencode/plugins/` or `<repo>/.opencode/plugins/`. Prefer ambient system-context injection for the home view rather than adding a custom tool
 
 **Also ship an installable skill (secondary recommendation):**
 
